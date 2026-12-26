@@ -337,6 +337,15 @@ Three things to know before you switch it on:
   map: there she walks straight lines.
 - The plugin's tests run inside a Sapphire checkout (they import the host app); they are not a stand-alone suite.
 
+## The gateway's own API
+
+`GATEWAY_API.md` in this repository is the gateway's HTTP contract, as it ships with the gateway version this
+plugin is pinned to: how it is started, the key on every request, the long-polled events, and every action
+(chat, movement and route planning, voice, inventory and clothes, building, perception). The plugin is one
+client of it. Anything that can make HTTP requests on the same computer can be another: start the program,
+read the key from its data folder, log an avatar in, and poll `/events`. The gateway is one process for one
+avatar, listens on 127.0.0.1 only, and never talks to anything but the grid you log it in to.
+
 ## License
 
 **The plugin** (the files in this repository): MIT, see `LICENSE`.

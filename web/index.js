@@ -44,7 +44,9 @@ function programLine() {
 function townLines() {
     if (!town.on) return '';
     const kept = (p) => (p.keeps || []).map(k => `<div class="am-hint" style="margin:0 0 0 16px">${k.level === 1 ? '' : '(fades) '}${esc(k.line)} <a href="#" class="osm-unkeep" data-scope="${esc(p.scope)}" data-id="${esc(String(k.id))}" title="Take this out of what she keeps">forget</a></div>`).join('');
-    const people = (town.people || []).map(p => `<div class="am-hint">${esc(p.name)}: ${esc([p.asleep ? 'asleep' : (p.feels || 'fine'), ...(p.out ? [p.out] : p.at ? [`at ${p.at}`] : []), ...(p.with || [])].join(', '))}</div>${kept(p)}`).join('');
+    // folded away under each avatar: an afternoon is two dozen lines for each of them
+    const keeps = (p) => (p.keeps || []).length ? `<details style="margin:0 0 4px 16px"><summary class="am-hint" style="cursor:pointer">keeps ${p.keeps.length} thing${p.keeps.length === 1 ? '' : 's'}</summary>${kept(p)}</details>` : '';
+    const people = (town.people || []).map(p => `<div class="am-hint">${esc(p.name)}: ${esc([p.asleep ? 'asleep' : (p.feels || 'fine'), ...(p.out ? [p.out] : p.at ? [`at ${p.at}`] : []), ...(p.with || [])].join(', '))}</div>${keeps(p)}`).join('');
     const gathers = (town.gathers || []).length ? `<div class="am-hint">The town gathers at ${esc(town.gathers.join(' and '))} now${town.quiet ? `; ${esc(town.quiet)} is the quiet spot` : ''}.</div>` : '';
     const built = (town.built || []).map(b => `${b.name} (${[b.by, b.offers].filter(Boolean).join('; ')})`).join(', ');
     const lines = (town.chronicle || []).slice(-25).reverse().map(l => `<div class="am-hint" style="margin:0">${esc(l)}</div>`).join('');

@@ -2,7 +2,8 @@
   "plugin": "opensim",
   "version": "0.16.0",
   "files": {
-    "README.md": "sha256:f03b84eb01aa6214e3a7c31b5d6e9e463b640b1dcbf13f9ef7fecda97ff6ab4d",
+    "GATEWAY_API.md": "sha256:30a7240ea79a05c12d7fe8fe31ba68588451890359a45d46b7e93c47c1fdd89e",
+    "README.md": "sha256:b686e929afda2607ed6f0d8b7bd8d6fc2388f5c675f198224ae7c885691f79c4",
     "__init__.py": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "daemon.py": "sha256:8f53cac2c9207c7f662fe9779fc626602510dec3562b6cef99391151f187b92d",
     "fleet.py": "sha256:cccc7cc532e71fe297ce683bd5576e00c2b4af2c4048786e8cbe657a7790a789",
@@ -26,7 +27,7 @@
     "town.py": "sha256:1b904ee5ac08f4d5559621f2e1a8dadeeafe9efc225afb34c0f00dbce332c146",
     "voice.py": "sha256:99332f6985c04b838f44f386047f32c1600c800c4454e8f23fb04855ffa33807",
     "wardrobe.py": "sha256:c36bd48c023bbf75829d73c194a7889fb348672944e662a3d95602bc7b818a05",
-    "web/index.js": "sha256:331aa4eb79a10acda381ee7f60bcf3218bec19015dabf6bda8fe81c5fb6289e4"
+    "web/index.js": "sha256:0dc18981c73c8e2b539074cafcf53a28df059ba60b0af04f33619473e86d89fc"
   },
-  "signature": "bICD4Subo0an9L8PEFcbwKGJtS+gFUyAFkhcWLpKo56fah1b1SrybqaYf6EoKsHcclJaz1FDd9Qxh/hGIZETCw=="
+  "signature": "JAx30zABKvU+YdyFqhag86cZIIapc8eLs9gK4woKxjjtgJw7dP7sGqX2pWZmO04aFuPPxbnj/aQIlnsuoli4AQ=="
 }
