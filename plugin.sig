@@ -1,0 +1,32 @@
+{
+  "plugin": "opensim",
+  "version": "0.16.0",
+  "files": {
+    "README.md": "sha256:f03b84eb01aa6214e3a7c31b5d6e9e463b640b1dcbf13f9ef7fecda97ff6ab4d",
+    "__init__.py": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "daemon.py": "sha256:8f53cac2c9207c7f662fe9779fc626602510dec3562b6cef99391151f187b92d",
+    "fleet.py": "sha256:cccc7cc532e71fe297ce683bd5576e00c2b4af2c4048786e8cbe657a7790a789",
+    "gateway.py": "sha256:11687d2d38b4d75d3bfbb46e449ac1ef1949943354f70e36ee5276ebf6538de1",
+    "hooks/chats.py": "sha256:abba830d82f8dabc92810896f02905a8050ac961c0f44b792f9055ee1d12c0d9",
+    "hooks/fence.py": "sha256:5c877d09488dd677e308a8537499c99a831999188c2538daf6e731b68d197d96",
+    "hooks/mic.py": "sha256:aa1859da94902840c1f903cfa2d3abb7c283bcadc4827e7b04e09a75ef54fde6",
+    "hooks/scene.py": "sha256:087b25892bcc08c05ff1f82f8d4b9b2654916c4d727fa076412f40d1275753d8",
+    "keep.py": "sha256:d76b73afa11e91c46c595283ff5a7a748aab84b78918238e56c173aff5dfb066",
+    "life.py": "sha256:6ccdeec0745bf6fe3da5e3ee83a68e8f06ab868aa15976c396efd122b057f411",
+    "mind.py": "sha256:677779eaf85d05017136dc2820bfcb926abd64ca32c653851d4fda4bd11fc33d",
+    "plugin.json": "sha256:e492818527cce519d761ad3a25c188f6cfedb19a7e2f24bc76e7bb62f2b6753f",
+    "prompts/monoliths.json": "sha256:6578dbfcacfcee7ad070a8c0005783bb59b1faaef605efebecc29179d409912f",
+    "routes/api.py": "sha256:f54b6dbd8e239425053298207997da8eb1deac3c17ce0f18794a6995d40da8b0",
+    "tests/test_dates.py": "sha256:f64ed981ff4ad2409a065f19b7464eabbe755d91f8fc030cd721b6e757aa0213",
+    "tests/test_mind.py": "sha256:851f85e318c8ba8d36338b17e6bf0905f3e54e340e9d867748b298dac7c1ad15",
+    "tests/test_opensim.py": "sha256:fc944c0185fcef78ba777847bad17c3dbd070135a22ca27b58c324a10be6edad",
+    "tests/test_town.py": "sha256:b6136d2255e5bd54d3471ab7884b496f5deeb445f9608f01bb7305171585ef1d",
+    "tools/opensim_tools.py": "sha256:c15f016b4c26f38a2fb9f3b78d870aa004979ebb49c747f78bf095d0e9c65dd7",
+    "tools/town_tools.py": "sha256:b76fd35ff451692d07ccfd0fa6caa57f1408b7125349d0e8490dc5db5e3c9441",
+    "town.py": "sha256:1b904ee5ac08f4d5559621f2e1a8dadeeafe9efc225afb34c0f00dbce332c146",
+    "voice.py": "sha256:99332f6985c04b838f44f386047f32c1600c800c4454e8f23fb04855ffa33807",
+    "wardrobe.py": "sha256:c36bd48c023bbf75829d73c194a7889fb348672944e662a3d95602bc7b818a05",
+    "web/index.js": "sha256:331aa4eb79a10acda381ee7f60bcf3218bec19015dabf6bda8fe81c5fb6289e4"
+  },
+  "signature": "bICD4Subo0an9L8PEFcbwKGJtS+gFUyAFkhcWLpKo56fah1b1SrybqaYf6EoKsHcclJaz1FDd9Qxh/hGIZETCw=="
+}

@@ -1,0 +1,280 @@
+{
+    "name": "opensim",
+    "display_name": "OpenSim",
+    "short_display_name": "OpenSim",
+    "version": "0.16.0",
+    "min_core_version": "2.18.1",
+    "icon": "🏝️",
+    "author": "Krem & Claude",
+    "description": "Sapphire and her personas join you in OpenSim, each as an avatar of her own. An avatar is in-world while a Triggers > Realtime rule names it.",
+    "settingsUI": "plugin",
+    "privacy_aware": true,
+    "capabilities": {
+        "tools": [
+            "tools/opensim_tools.py",
+            "tools/town_tools.py"
+        ],
+        "hooks": {
+            "tools_filter": "hooks/fence.py",
+            "pre_execute": "hooks/fence.py",
+            "ghost_inject": "hooks/scene.py",
+            "chat_renamed": "hooks/chats.py",
+            "post_stt": "hooks/mic.py"
+        },
+        "daemon": {
+            "entry": "daemon.py",
+            "event_sources": [
+                {
+                    "name": "opensim_presence",
+                    "label": "Be in OpenSim",
+                    "description": "Switch: while this rule is on, the avatar it names is logged in to its grid. It fires no one-shot reply.",
+                    "realtime": true,
+                    "task_fields": [
+                        {
+                            "key": "account",
+                            "type": "select",
+                            "label": "Avatar",
+                            "required": true,
+                            "dynamic": "/api/plugin/opensim/accounts",
+                            "help": "Which avatar this rule keeps in-world. Add avatars in the plugin's settings."
+                        },
+                        {
+                            "key": "chat",
+                            "type": "select",
+                            "label": "Chat",
+                            "dynamic": "/api/plugin/opensim/chats",
+                            "placeholder": "Her own chat (kept apart from yours)",
+                            "help": "Where she lives while in-world. Her own chat: made for this avatar with this rule's prompt, tools and model, and none of your memories. A chat you pick: she lives there with that chat's own prompt, tools and memory, the session settings below are not used, and other people's lines run with her OpenSim and town tools only."
+                        }
+                    ]
+                }
+            ]
+        },
+        "routes": [
+            {
+                "method": "GET",
+                "path": "accounts",
+                "handler": "routes/api.py:list_accounts",
+                "class": "read",
+                "live": true
+            },
+            {
+                "method": "GET",
+                "path": "chats",
+                "handler": "routes/api.py:list_chats",
+                "class": "read"
+            },
+            {
+                "method": "POST",
+                "path": "accounts",
+                "handler": "routes/api.py:save_account",
+                "browser": true
+            },
+            {
+                "method": "DELETE",
+                "path": "accounts/{scope}",
+                "handler": "routes/api.py:delete_account",
+                "browser": true
+            },
+            {
+                "method": "POST",
+                "path": "gateway/fetch",
+                "handler": "routes/api.py:fetch",
+                "browser": true
+            },
+            {
+                "method": "POST",
+                "path": "owner",
+                "handler": "routes/api.py:confirm_owner",
+                "browser": true
+            },
+            {
+                "method": "DELETE",
+                "path": "owner",
+                "handler": "routes/api.py:forget_owner",
+                "browser": true
+            },
+            {
+                "method": "DELETE",
+                "path": "pictures",
+                "handler": "routes/api.py:see_again",
+                "browser": true
+            },
+            {
+                "method": "DELETE",
+                "path": "keeps/{scope}/{rid}",
+                "handler": "routes/api.py:forget_kept",
+                "browser": true
+            },
+            {
+                "method": "GET",
+                "path": "town",
+                "handler": "routes/api.py:town",
+                "class": "read",
+                "live": true
+            }
+        ],
+        "settings": [
+            {
+                "key": "owner",
+                "type": "string",
+                "label": "Your own avatar's name",
+                "default": "",
+                "placeholder": "First Last",
+                "help": "The avatar you wear in-world. The first time she sees exactly one avatar of this name on a grid, this page asks whether that is you; once you say yes, that avatar is you on that grid from then on (shown above, with Forget). 'Follow me' finds it, and in a chat you picked for her only a turn started by your lines alone runs with that chat's full tools. Left empty, nobody in-world counts as you."
+            },
+            {
+                "key": "answer_others",
+                "type": "boolean",
+                "label": "They answer people who are not you",
+                "default": true,
+                "help": "Off: only your own avatar (the name at the top) gets an answer, a hello, or an ear on voice chat. What other people type near her she still reads, as what goes on around her, but it starts no turn; what they say on voice is not transcribed at all. Good on a grid you share with strangers. With no name set at the top she then answers nobody."
+            },
+            {
+                "key": "voice",
+                "type": "boolean",
+                "label": "Her voice in-world",
+                "default": true,
+                "help": "What she says aloud is also heard as her voice, by everyone near with a viewer: Sapphire's own speech, in the voice of the chat she lives in. On a grid with voice chat, with Voice chat in-world switched on below, she speaks in it, live; otherwise it is played as sound at her avatar. Her words are typed in local chat first either way. Needs ffmpeg and ffprobe on this computer. Off: she only types."
+            },
+            {
+                "key": "live_voice",
+                "type": "boolean",
+                "label": "Voice chat in-world",
+                "default": false,
+                "help": "On a grid that has voice chat she joins it, like a viewer with a microphone: talk to her with your viewer's own microphone and she hears you, and so does every avatar of hers near you. What people say aloud near her is turned into words by Sapphire's speech recognition (Settings > Speech), so it goes wherever that is set to send audio: keep it local, and tell the people who share the grid that she listens. Off: she stays out of voice chat and hears typed chat only."
+            },
+            {
+                "key": "mic",
+                "type": "boolean",
+                "label": "Your microphone reaches her in-world",
+                "default": true,
+                "help": "For a grid without voice chat, or a viewer without a microphone. While your own avatar stands within 20 m of one of hers, what you say into Sapphire's microphone on this computer (wake word, the mic button, conversation mode) is heard there, and she answers from her avatar: nothing is said on your speakers. A sentence that reaches her by both microphones (the viewer's and this one) is taken once. Everywhere else, and with this off, your microphone talks to Sapphire as always."
+            },
+            {
+                "key": "town_life",
+                "type": "boolean",
+                "label": "Town life",
+                "default": false,
+                "help": "Her avatars live there by themselves, and there is something to do with them when you come by. An avatar nobody is with gets a turn of her own every so often: she sees the time, where she is, who is near, where the town is gathering, and does something. Two free avatars who come near each other get a moment to talk. Walk up to one and she says hello; ask her out, or let her ask you, and she leads the way to a place and keeps the date going. Every such turn is a turn of her chat's model: on a cloud model that is money, so pin her rule to a local one."
+            },
+            {
+                "key": "town_alone",
+                "type": "boolean",
+                "label": "Town life goes on while nobody is there",
+                "default": true,
+                "help": "Off: while no person's avatar is in the region, her avatars get no turns of their own. They stand where they were, their hunger and tiredness wait with them, and no model runs for them. Whoever speaks to one is still answered. On: the town goes on by itself, at the rate set below."
+            },
+            {
+                "key": "approach",
+                "type": "boolean",
+                "label": "They come up to people",
+                "default": true,
+                "help": "One of her avatars who is free goes over to a person who comes into the region (from across town she teleports to a few steps away), says hello and asks them along; when they are all asleep the nearest one wakes for it. Off: nobody comes up to anyone. Speak to one of them and she is with you as before."
+            },
+            {
+                "key": "keeps",
+                "type": "boolean",
+                "label": "They keep a memory of people",
+                "default": true,
+                "help": "Each avatar keeps a few words about the people she meets and one short memory of a time together, in this plugin's own data (the page lists them, with a link to take one out). It holds what other people told her in-world. Off: nothing new is kept and nothing comes back to her; what is already there stays until you remove it."
+            },
+            {
+                "key": "pick_clothes",
+                "type": "boolean",
+                "label": "They pick their own clothes",
+                "default": true,
+                "help": "An avatar still in the plain clothes it arrived in is sent to a clothes shop first thing in her free time (a place whose Offers say shop). Off: she stays as she is unless someone asks her to change. A region with no such place is not affected either way."
+            },
+            {
+                "key": "places",
+                "type": "rows",
+                "label": "Places",
+                "default": [],
+                "columns": [
+                    {
+                        "key": "name",
+                        "label": "Name",
+                        "placeholder": "Harbor Café"
+                    },
+                    {
+                        "key": "x",
+                        "label": "x",
+                        "placeholder": "128"
+                    },
+                    {
+                        "key": "y",
+                        "label": "y",
+                        "placeholder": "96"
+                    },
+                    {
+                        "key": "z",
+                        "label": "z",
+                        "placeholder": "26"
+                    },
+                    {
+                        "key": "about",
+                        "label": "About",
+                        "placeholder": "a small restaurant by the water"
+                    },
+                    {
+                        "key": "offers",
+                        "label": "Offers",
+                        "placeholder": "eat drink dance"
+                    }
+                ],
+                "add_label": "+ Add a place",
+                "help": "The spots of your region she can name and go to ('meet me at the café'): a name and where to stand, in metres from the region's south-west corner. She walks there where her gateway finds a way on foot (up to about 200 m of it) and teleports otherwise. Offers: what can be done there, from eat, drink, sleep, rest, dance, play, ride, shop (ride: a vehicle stands there that carries off whoever sits in it; its name ends in balloon, car, boat or the like. shop: boards named 'outfit: ...' hang there, each giving a folder of clothes when touched)."
+            },
+            {
+                "key": "active_minutes",
+                "type": "number",
+                "label": "While someone is in-world: free time every this many minutes",
+                "default": 1,
+                "min": 0,
+                "max": 720,
+                "help": "The rate while a person's avatar (yours, or a visitor's) is in the region with them, so there is something to watch. 0 = one thing after another, about three turns a minute for each avatar. Each such turn is a turn of her model: on a cloud model, a lower number costs more."
+            },
+            {
+                "key": "passive_minutes",
+                "type": "number",
+                "label": "While nobody is there: free time every this many minutes",
+                "default": 15,
+                "min": 0,
+                "max": 720,
+                "help": "The rate while only her own avatars are in-world. 0 = one thing after another here too. Each such turn is a turn of her model, around the clock: on a cloud model, a lower number costs more."
+            },
+            {
+                "key": "day_minutes",
+                "type": "number",
+                "label": "A town day lasts this many real minutes",
+                "default": 1440,
+                "min": 20,
+                "max": 1440,
+                "help": "1440 = the town keeps your computer's time. A smaller number makes the town's day shorter: 120 is a whole day and night in two hours, so shifts, sleep and events can be watched. Residents get tired and hungry by the town's hour."
+            },
+            {
+                "key": "date_minutes",
+                "type": "number",
+                "label": "On a date: minutes at one place before she asks what next",
+                "default": 30,
+                "min": 2,
+                "max": 240,
+                "help": "Out with you, she keeps the date going by herself. After this many minutes at one place she asks whether you two go on somewhere else (she names a place) or stay longer. Two of her own avatars out together ask sooner when the town's day is short."
+            },
+            {
+                "key": "wage",
+                "type": "number",
+                "label": "Coins for an hour on shift",
+                "default": 5,
+                "min": 0,
+                "max": 1000,
+                "help": "What an avatar with a job earns for each hour of the town's clock she is on shift (and at her job's place, when it has one), paid at her free-time turns. Coins are a ledger in this plugin, not grid money."
+            }
+        ],
+        "prompts": {
+            "monoliths": "prompts/monoliths.json",
+            "kind": "user"
+        }
+    }
+}
