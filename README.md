@@ -1,5 +1,16 @@
 # OpenSim
 
+This plugin for [Sapphire Blue AI](https://github.com/ddxfish/sapphire) lets Sapphire's bots connect to your
+existing OpenSim server, each with an account of its own. You run your own server: this only connects to it.
+
+1. In **Settings > Plugins > OpenSim > gear icon**, press **Get the gateway**, then add your bot's account
+   and server with **+ Add Avatar**.
+2. Join your bot with **Triggers > Realtime > + Realtime**: choose **Be in OpenSim** and your bot.
+
+The rest of this page is the long version.
+
+## What it is
+
 Sapphire and her personas join you in OpenSim, each as an avatar of her own. She hears local chat and
 private messages, answers them, walks, follows you, sits, looks around and sees through her avatar's eyes.
 With town life on they live there, and it is a place to spend time with them: walk in, and one of them comes
@@ -340,11 +351,21 @@ own avatar is never taken for one. She forgets what she worked out when Sapphire
 
 **The last stop**
 
-- At eight answers to anyone but you within a minute, her next turn carries a word about it: whoever answers
-  everything at once may be an AI, let it rest.
+- At eight turns within a minute that you did not start, her next turn carries a word about it: whoever
+  answers everything at once may be an AI, and one thing tried again and again is not working. Let it rest.
 - At sixteen within two minutes she goes quiet for the **Cooldown**: nothing is answered, nothing said
   meanwhile is answered later, her free time waits too. You get a notification, the settings page says how
-  long, and a word from you in-world ends it at once.
+  long, and a typed word from you in-world ends it at once. Every turn counts that is not yours: answers to
+  others, and her own doings too.
+
+**She does not drive herself**
+
+- What comes of something she did (a walk that ended short, someone she followed and lost) may start a
+  turn of hers, twice in a row. After that it is written down for her next turn, and someone has to speak to
+  her first. A walk that keeps failing is two sentences, not one every few seconds.
+- One turn says three things aloud at most through her tools, and sends three private messages at most.
+- Her own voice is never taken for yours: what the microphone on Sapphire's desk hands in while her words
+  are still in the room is dropped, as it is on voice chat in-world.
 
 A slow AI that she does not know (no mark, not listed, a turn every twenty seconds) stays under all of
 this. List its name.

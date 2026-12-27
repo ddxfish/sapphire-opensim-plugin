@@ -100,7 +100,8 @@ _machines = {}                  # (grid key, avatar id) -> the name they wear: w
 _typed = {}                     # speaker id -> [(when, the words)] of what they typed in the last half minute
 BREAK = (16, 120)               # this many answers to others in this many seconds, and she goes quiet for the cooldown
 STALE = 45                      # seconds a line may wait for her voice before it stays typed only
-NUDGE = (8, 60)                 # this many answers to others in this many seconds, and she is told what that may mean
+NUDGE = (8, 60)                 # this many turns that are not her user's in this many seconds, and she is told what that may mean
+CHAIN = 2                       # turns in a row that what came of her own doing may start (a walk ended, she lost whom she followed)
 FLOOR = 8                       # seconds she waits for another of ours near her to finish speaking
 
 
@@ -483,6 +484,7 @@ class Ear:
         self.callers = collections.deque(maxlen=BREAK[0])      # (when, id, name) of who typed the lines those turns were for
         self.hush_until = 0.0                          # quiet until then: too many answers in too short a while
         self.nudged = -1e9                             # when she was last told she is answering very fast
+        self.chain = 0                                 # turns in a row that her own doings started: nobody spoke between them
         self.busy = False                              # a turn of hers is running (town.py: no free time meanwhile)
         self.failed = (0, "")                          # turns of hers that failed in a row, and why (the page says so)
         self.last_person = 0.0                         # when a person last spoke near her
@@ -507,8 +509,27 @@ class Ear:
         with self.lock:
             self.said.append((line, whose))
             if wake:
+                self.chain = 0
                 self.wake_said = True
                 self.wake.set()
+
+    def result(self, line):
+        """What came of something she did herself: a walk that ended short, someone she followed and lost. It may
+        start a turn, CHAIN times in a row. Blue, 2026-12-26, alone with her user: a walk failed, she said so and
+        tried again, that failed, she said so... a sentence every few seconds, her own doings driving her and
+        nothing to stop them. After that it is written down for her next turn, and someone else has to start it."""
+        with self.lock:
+            self.chain += 1
+            if self.chain > CHAIN:
+                self.said.append((line, "own"))
+                return False
+            if self.chain == CHAIN:
+                line += (" (That is twice running. Nothing of this kind starts a turn of yours again until someone "
+                         "speaks to you: say where you stand in a sentence if someone is waiting on you, and leave it.)")
+            self.said.append((line, "own"))
+            self.wake_said = True
+            self.wake.set()
+            return True
 
     def hear_im(self, sender, line, whose, wake, name=""):
         with self.lock:
@@ -524,6 +545,7 @@ class Ear:
                 lines = self.ims[sender] = collections.deque(maxlen=KEEP)
             lines.append((line, whose))
             if wake:
+                self.chain = 0
                 if sender not in self.wake_ims:
                     self.wake_ims.append(sender)
                 self.wake.set()
@@ -531,6 +553,7 @@ class Ear:
     def join(self, after, done):
         """Her place in a round of answers: after `after` is set; `done` is hers to set."""
         with self.lock:
+            self.chain = 0                             # someone spoke to her
             self.after = after
             self.done.append(done)
             self.wake_said = True
@@ -823,11 +846,11 @@ def heard(e, ev):
             code, got = _say(e, "teleport", {"position": [spot[0], spot[1], spot[2] + 0.5]})
             if code == 200 and got.get("ok"):
                 e.position = list(spot)
-                e.hear(f"(Your way to {_n(name)} was blocked" + (f" ({_n(why, 160)})" if why else "")
-                       + f", so you took the short way: you are at {_n(name)} now.)", wake=True)
+                e.result(f"(Your way to {_n(name)} was blocked" + (f" ({_n(why, 160)})" if why else "")
+                         + f", so you took the short way: you are at {_n(name)} now.)")
                 return
         if result not in ("arrived", "stopped"):         # stopped = her own newer walk or stop took its place
-            e.hear(f"(Your walk ended{' ' + short if short else ''}: {_n(result)}" + (f", {_n(why, 160)}" if why else "") + ".)", wake=True)
+            e.result(f"(Your walk ended{' ' + short if short else ''}: {_n(result)}" + (f", {_n(why, 160)}" if why else "") + ".)")
         return
     if t == "chat":
         _line(e, ev)
@@ -984,7 +1007,7 @@ def _keep_up(e, tag, what, ev):
                 e.hear(f"({who} invited you and you teleported to them. You follow them again.)")
             else:
                 e.wait_for("teleport", ev)
-                e.hear(f"({who} invites you to teleport to them, but going by yourself failed. opensim_answer accepts.)", "own", wake=True)
+                e.result(f"({who} invites you to teleport to them, but going by yourself failed. opensim_answer accepts.)")
             return
         if what == "back":
             if _again(e, tag):
@@ -998,8 +1021,8 @@ def _keep_up(e, tag, what, ev):
             if code == 200 else None
         if them is None or not isinstance(them.get("position"), list):
             if what == "lost":
-                e.hear(f"(You lost {who}, whom you were following: they left this region. When they invite you to "
-                       "teleport you go by yourself. You may send them a private message to ask for that.)", "own", wake=True)
+                e.result(f"(You lost {who}, whom you were following: they left this region. When they invite you to "
+                         "teleport you go by yourself. You may send them a private message to ask for that.)")
             return
         try:
             near = float(them.get("distance"))
@@ -1012,7 +1035,7 @@ def _keep_up(e, tag, what, ev):
         if code == 200 and got.get("ok") and _again(e, tag):
             e.hear(f"({who} got far away. You teleported to them and follow them again.)")
         elif what in ("lost", "blocked"):
-            e.hear(f"(You could not keep up with {who}, whom you were following.)", "own", wake=True)
+            e.result(f"(You could not keep up with {who}, whom you were following.)")
     except Exception:
         logger.exception("[OPENSIM] tagging along failed")
     finally:
@@ -1171,6 +1194,13 @@ def spoken(text):
             where = where or (oid, them.get("position"))
     if not hearers:
         return False
+    now = time.monotonic()
+    if _hearing().echo(text, (now - 4, now), wide=20):
+        # Her voice in-world comes out of the owner's speakers, and this microphone hears the room. Taken as the
+        # owner's word it was answered, by voice, and heard again: a circle with no end and nothing to slow it,
+        # since the owner's turns are never paced. Not said in-world, and not answered at the desk either.
+        logger.info("[OPENSIM] her own words came back through the desk microphone, and were not answered")
+        return True
     if _hearing().twice(where[0], text, "desk"):
         # The same sentence came through the game's own voice chat a moment ago: she has it. Taken here too she
         # would hear it twice, and left to the desk Sapphire would answer it there as well.
@@ -1215,8 +1245,8 @@ def _work(e):
 def _hushed(e, at):
     """The breaker went. Whoever typed most of what she was answering is no person: nobody writes that fast."""
     mins = max(1, round(cooldown() / 60))
-    logger.warning(f"[OPENSIM] {e.scope}: {BREAK[0]} answers to others in under {BREAK[1]} s: she is quiet for {mins} min "
-                   "(the owner's word in-world ends it)")
+    logger.warning(f"[OPENSIM] {e.scope}: {BREAK[0]} turns that were not her user's in under {BREAK[1]} s: she is quiet for {mins} min "
+                   "(the owner's typed word in-world ends it)")
     rows = [r for r in e.callers if at - r[0] < BREAK[1]]
     e.callers.clear()
     tally = collections.Counter(r[1] for r in rows)
@@ -1227,9 +1257,9 @@ def _hushed(e, at):
         importlib.import_module("plugins.opensim.life").log(f"{e.who} went quiet for {mins} minutes: too many answers in too short a while")
         from core.notify import notify
         notify(f"OpenSim: {e.who} went quiet for {mins} minutes", level="warning", source=NAME, key=f"opensim-hush-{e.scope}",
-               body=f"She had answered {BREAK[0]} times in under two minutes, which is what two AIs answering each other looks "
-                    "like. A word from you in-world ends the pause. Settings > Plugins > OpenSim has the cooldown, and a "
-                    "list for the names of other AIs on the grid.")
+               body=f"She had taken {BREAK[0]} turns in under two minutes that you did not start: what two AIs answering each "
+                    "other looks like, or she herself going round in a circle. A word from you in-world ends the pause. "
+                    "Settings > Plugins > OpenSim has the cooldown, and a list for the names of other AIs on the grid.")
     except Exception:
         logger.debug("[OPENSIM] her pause was not written down")
 
@@ -1274,7 +1304,7 @@ def _turn(e, job):
         e.hush_until = 0.0
     elif at < e.hush_until:
         return
-    elif whose & {"other", "bot"}:
+    else:                                                # (her own doings and her free time too: a circle is a circle)
         e.answers.append(at)
         if len(e.answers) == BREAK[0] and at - e.answers[0] < BREAK[1]:
             e.answers.clear()
@@ -1283,8 +1313,9 @@ def _turn(e, job):
             return
         if len(e.answers) >= NUDGE[0] and at - e.answers[-NUDGE[0]] < NUDGE[1] and at - e.nudged > NUDGE[1]:
             e.nudged = at                                # half way to the breaker: a word to her first
-            job.lines.append((f"(You have answered {NUDGE[0]} times within a minute. Someone who answers everything at once, "
-                              f"every time, may be an AI that will never stop by itself: then let it rest, with {PASS}.)", "own"))
+            job.lines.append((f"(This is your turn number {NUDGE[0]} within a minute. If you are answering someone who answers "
+                              "everything at once, every time, they may be an AI that never stops by itself; if you are trying one "
+                              f"thing again and again, it is not working. Either way let it rest now, with {PASS}.)", "own"))
     if not by_owner and not _rest(e):
         e.back(job)
         return

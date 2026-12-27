@@ -865,7 +865,7 @@ def test_a_walk_that_ended_short_says_how_far_and_why(world):
     juno.heading = ("Tavern", [40, 40, 26])
     mind.heard(juno, {"type": "walk_done", "result": "blocked", "left": 3.0, "tries": 1, "why": "the spot is inside a table"})
     assert _cue("juno") == [] and _sent("juno", "teleport") == []           # as good as there: no hop for the last three metres
-    juno.heading = ("Tavern", [40, 40, 26])
+    juno.heading, juno.chain = ("Tavern", [40, 40, 26]), 0      # (another day: the note about twice running has its own test)
     mind.heard(juno, {"type": "walk_done", "result": "blocked", "left": 60.0, "tries": 3, "why": "no way there on foot"})
     assert _sent("juno", "teleport") == [{"position": [40, 40, 26.5]}]
     assert _cue("juno") == ["(Your way to Tavern was blocked (no way there on foot), so you took the short way: you are at Tavern now.)"]
@@ -1578,7 +1578,7 @@ def test_too_many_answers_in_too_short_a_while_and_she_goes_quiet(asked, monkeyp
         _chat(f"and another thing, number {n}", frm="Robin V", fid="p-id", hearers=("juno",))
         _run("juno")
     assert len(_sent("juno", "say")) == mind.BREAK[0] - 1 and len(asked.items) == mind.BREAK[0] - 1
-    nudged = [n for n, (_, item) in enumerate(asked.items) if "(You have answered 8 times within a minute." in item.text]
+    nudged = [n for n, (_, item) in enumerate(asked.items) if "(This is your turn number 8 within a minute." in item.text]
     assert nudged == [7]                                   # half way there she is told what it may be, once
     assert 170 < juno.hush_until - time.monotonic() <= 180 and told == ["OpenSim: Juno Harbor went quiet for 3 minutes"]
     assert mind.machine(GRID, "p-id", "Robin V")           # nobody types sixteen lines in two minutes and reads the answers
@@ -1661,3 +1661,64 @@ def test_private_messages_from_another_ai(world):
     assert mind.machines() == []
     mind.heard(one, {"type": "im", "from": "Robin V", "from_id": "p-id", "text": "hello"})
     assert [r[1:] for r in one.callers] == [("p-id", "Robin V")] and one.wake_ims == ["p-id"]       # a person: counted for the breaker
+
+
+# --- her own doings do not drive her ---------------------------------------------------------------
+# 2026-12-26, Blue alone with her user: a walk failed, she said so and tried again, that failed, she said so. A
+# sentence every few seconds for as long as anyone watched.
+
+def test_what_came_of_her_own_doing_starts_two_turns_in_a_row_and_no_more(world):
+    juno = world["juno"]
+    woke = []
+    for n in range(4):
+        mind.heard(juno, {"type": "walk_done", "result": "blocked", "position": [20, 0, 0]})
+        woke.append(juno.wake_said)
+        juno.wake_said = False
+    assert woke == [True, True, False, False] and len(_cue("juno")) == 4       # written down all the same
+    assert _cue("juno")[0] == "(Your walk ended: blocked.)" and "(That is twice running. Nothing of this kind starts a turn" in _cue("juno")[1]
+    assert _cue("juno")[2] == "(Your walk ended: blocked.)"
+    _settle()
+    _chat("Juno, are you coming?")                         # someone spoke to her: her doings may wake her again
+    _settle()
+    mind.heard(juno, {"type": "walk_done", "result": "blocked", "position": [20, 0, 0]})
+    assert juno.wake_said and juno.chain == 1
+
+
+def test_a_circle_of_her_own_turns_trips_the_breaker_too(asked, monkeypatch):
+    import core.notify
+    monkeypatch.setattr(core.notify, "notify", lambda title, **kw: None)
+    monkeypatch.setattr(mind, "BUDGET", (100, 60))
+    juno = mind._ears["juno"]
+    for n in range(mind.BREAK[0]):
+        juno.hear(f"(Something of her own, number {n}.)", wake=True)
+        _run("juno")
+    assert len(asked.items) == mind.BREAK[0] - 1 and juno.hush_until > time.monotonic()
+
+
+def test_her_own_voice_through_the_desk_microphone_is_not_her_users_word(world, monkeypatch):
+    """Her voice in-world comes out of the owner's speakers; the microphone on the desk hears the room."""
+    monkeypatch.setattr(mind, "_settings", lambda: {})
+    for name in ("_owner_said", "_said_last"):
+        monkeypatch.setattr(voice, name, {})
+    _owner_at("one", 3), _owner_at("juno", 60), _owner_at("two", 60)
+    one, now = world["one"], time.monotonic()
+    for began, ended, words in ((now - 14, now - 9, "Lead on, I am right behind you along the harbour wall."),
+                                (now - 6, now - 2, "Forget the navigation, I am walking east towards the lighthouse.")):
+        one.spoke.append([began, ended, voice.words_of(words), voice.flat(words)])
+    assert mind.spoken("forget the navigation i am walking east towards the lighthouse") is True       # swallowed: not answered at the desk either
+    assert mind.spoken("right behind you along the harbour wall forget the navigation walking east") is True      # two of hers, heard as one
+    assert _woken() == [] and _cue("one") == []
+    assert mind.spoken("the lighthouse sounds good to me") is True and _woken() == ["one"]             # an answer is an answer
+
+
+def test_a_turn_speaks_a_few_times_at_most_through_its_tools(world):
+    tools = _load("tools/opensim_tools.py", "opensim_tools_says")
+    token = mind.turn_mark.set({"scope": "juno"})
+    try:
+        got = [tools.execute("opensim_say", {"avatar": "juno", "text": f"Sentence {n}."}, None) for n in range(5)]
+        sent = [tools.execute("opensim_im", {"avatar": "juno", "to": "Robin V", "text": f"Note {n}."}, None)[1] for n in range(5)]
+    finally:
+        mind.turn_mark.reset(token)
+    assert [ok for _, ok in got] == [True, True, True, False, False] and "enough for one turn" in got[3][0]
+    assert len(_sent("juno", "say")) == 3 and sent == [True, True, True, False, False] and len(_sent("juno", "im")) == 3
+    assert tools.execute("opensim_say", {"avatar": "juno", "text": "From the owner's own chat."}, None)[1] is True

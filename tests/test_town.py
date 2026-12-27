@@ -299,6 +299,7 @@ def test_she_goes_to_a_place_by_its_name(the_town):
     mind.heard(ada, {"type": "walk_done", "result": "blocked", "position": [60, 60, 26]})        # a wall nobody told her about
     assert ada.body.sent[-1] == ("teleport", {"position": [50.0, 50.0, 26.5]}) and ada.heading is None
     assert "took the short way: you are at Library now" in _cue("ada")[-1]
+    ada.chain = 0                                                                                 # (another day)
     mind.heard(ada, {"type": "walk_done", "result": "blocked"})                                   # a walk to no place: she is only told
     assert _cue("ada")[-1] == "(Your walk ended: blocked.)"
     for e in mind._ears.values():

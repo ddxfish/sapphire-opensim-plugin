@@ -203,10 +203,25 @@ def _note(what, value):
             mark[what] = value
 
 
+SAYS = 3                          # times she may speak, and times she may write to someone, inside one turn
+
+
+def _spoken_enough(what):
+    """One turn, a few sentences at most. A model that answers through its tools can go round inside a single turn:
+    say, walk, say, walk, say... each of them aloud at once, for as many rounds as Sapphire allows a turn."""
+    mark = _mind().turn_mark.get()
+    if not isinstance(mark, dict):
+        return                                           # the owner's own chat: theirs to ask for as much as they like
+    if mark.get(what, 0) >= SAYS:
+        raise Problem(f"That is enough for one turn: nothing more is said or sent in it. End the turn now with {_mind().PASS}.")
+    mark[what] = mark.get(what, 0) + 1
+
+
 def _say(e, a):
     text = str(a.get("text") or "").strip()
     if not text:
         raise Problem("There is nothing to say: text is empty.")
+    _spoken_enough("says")
     volume = a.get("volume") if a.get("volume") in ("whisper", "shout") else "normal"
     for piece in _mind()._pieces(_mind().clean(text)):
         _do(e, "say", {"text": _mind().signed(_mind().plain(piece)), "volume": volume})
@@ -220,6 +235,7 @@ def _im(e, a):
     text = str(a.get("text") or "").strip()
     if not text or not str(a.get("to") or "").strip():
         raise Problem("A private message needs `to` and `text`.")
+    _spoken_enough("ims")
     for piece in _mind()._pieces(_mind().clean(text)):
         _do(e, "im", {"name": str(a["to"]).strip(), "text": _mind().signed(piece)})
     _note("told", " ".join(str(a["to"]).split()).casefold())

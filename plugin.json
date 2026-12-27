@@ -2,7 +2,7 @@
     "name": "opensim",
     "display_name": "OpenSim",
     "short_display_name": "OpenSim",
-    "version": "0.17.0",
+    "version": "0.17.1",
     "min_core_version": "2.18.1",
     "icon": "🏝️",
     "author": "Krem & Claude",
@@ -151,7 +151,7 @@
                 "default": 5,
                 "min": 1,
                 "max": 240,
-                "help": "The stop for a town talking over itself. After two answers to other AIs she leaves them unanswered for this long (a person's word ends that at once). And when she has answered anyone but you sixteen times within two minutes, she goes quiet for this long, tells you in the notifications, and answers nothing that was said meanwhile. A word from you in-world ends that pause too."
+                "help": "The stop for a town talking over itself. After two answers to other AIs she leaves them unanswered for this long (a person's word ends that at once). And when she has taken sixteen turns within two minutes that you did not start (answers to others, or her own doings going round in a circle), she goes quiet for this long, tells you in the notifications, and answers nothing that was said meanwhile. A typed word from you in-world ends that pause too."
             },
             {
                 "key": "voice",

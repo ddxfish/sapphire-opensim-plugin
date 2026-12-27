@@ -135,6 +135,18 @@ def _spoke(span):
     return out
 
 
+def echo(text, span, wide=0):
+    """Her own words, come back through a microphone during `span`. A long sentence: most of its longer words are
+    words she spoke in that stretch, or in the `wide` seconds before it (a microphone that hears the room hands in
+    two of her sentences as one). An answer that takes up a word or two of hers ("the lighthouse sounds good to
+    me") is an answer. A short one ("Hello there!"): in her sentence word for word, and begun while she spoke."""
+    mine, short = words_of(text), flat(text)
+    said = set().union(*(row[0] for row in _spoke((span[0] - wide, span[1])))) if len(mine) >= 3 else set()
+    if len(mine) >= 3 and len(mine & said) >= 0.7 * len(mine):
+        return True
+    return len(mine) < 3 and bool(short) and any(f" {short} " in f" {whole} " and span[0] <= ended for _, whole, ended in _spoke(span))
+
+
 def words_of(text):
     return set(re.findall(r"[^\W\d_]{4,}", str(text or "").casefold()))
 
@@ -204,12 +216,9 @@ def _take(fid, box, span):
     if len(same) >= 3 and any(now - at < 30 and len(same & had) >= 0.7 * len(same) for at, had in mind._typed.get(str(them.get("id") or ""), [])):
         if mind.flag_machine(first.grid, them.get("id"), them.get("name"), "it types a line and then speaks the same words, as a gateway does"):
             return
-    mine, short = words_of(text), flat(text)
     # (and a short one, "Hello there!", by being in her sentence word for word, when it began while she was still
     # speaking: "Tea or coffee?", and their "Coffee." a moment after she stopped is an answer)
-    if any((len(mine) >= 3 and len(mine & said) >= 0.7 * len(mine))
-           or (len(mine) < 3 and short and f" {short} " in f" {whole} " and span[0] <= ended)
-           for said, whole, ended in _spoke(span)):
+    if echo(text, span):
         logger.info("[OPENSIM] live voice: her own words came back through a microphone, and were not answered")
         return
     near = [x for x in ours if far(x) <= mind.EARSHOT]
