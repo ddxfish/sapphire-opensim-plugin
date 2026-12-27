@@ -409,9 +409,9 @@ def look(gen=None):
 def _mute():
     """On live voice our avatars do not listen to each other: they have each other's words as text, and a voice
     heard is a turn. Each gateway keeps the whole list while it runs, so it is sent when it changes."""
-    ids = {s: b.agent_id for s, b in _bodies.items() if b.agent_id}
+    ids, accts = {s: b.agent_id for s, b in _bodies.items() if b.agent_id}, accounts()
     for scope, b in list(_bodies.items()):
-        want = sorted(i for s, i in ids.items() if s != scope)
+        want = sorted({i for s, i in ids.items() if s != scope} | set(_mind().machine_ids((accts.get(scope) or {}).get("grid"))))
         if b.state != "in" or b.muted == want:
             continue
         try:
@@ -525,6 +525,10 @@ def public():
         if scope in armed and b is None and not gateway.ready():
             row["detail"] = "The gateway program is not here yet."
         ear = _mind().ear(scope)
+        left = (ear.hush_until - time.monotonic()) if ear is not None else 0
+        if left > 0 and not row["detail"]:
+            row["detail"] = (f"Quiet for {max(1, round(left / 60))} more min: she had answered others too many times in too "
+                             "short a while. A word from you in-world ends it.")
         if ear is not None and ear.failed[0] >= 2 and not row["detail"]:      # in-world and mute: the owner should know why
             row["detail"] = f"Her last {ear.failed[0]} turns failed, so she is not answering: {ear.failed[1]}"
         out.append(row)

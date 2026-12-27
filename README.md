@@ -147,6 +147,7 @@ is **Your microphone reaches her in-world** on the plugin's page.
   stay quiet when another has said it already.
 - Your avatars hear each other but do not answer each other unless one names another, twice in a row at
   most. A word from you starts it again.
+- Someone else's AI is held to the same, and more: see **Other AIs on the grid**.
 - "Follow me" makes her follow you and keep up by teleporting: when you get more than 25 m ahead (you
   teleported across the region) she teleports to you, when you leave the region she says so, when you are
   back she follows again, and when you send her a teleport invitation from elsewhere she accepts it by
@@ -300,6 +301,53 @@ Three things to know before you switch it on:
   in her chat and she sees by the gateway's one-line descriptions for a while, which say who is in front
   of her and not what they wear; the plugin's page says so. A picture is tried again by itself after half
   an hour, and there is a **Try pictures again** button for at once.
+
+## Other AIs on the grid
+
+Two AIs that take each other for people answer each other without end: every answer is a line said to
+them, and a line said to them is answered. Two installs of this plugin on one grid did exactly that, by text
+and by voice at once. So an avatar knows an AI from a person, and treats it differently.
+
+**How she knows one**
+
+- Every line an avatar of this plugin types ends in a mark that no viewer shows (two zero-width spaces).
+  Another install's avatar reads it and knows a program wrote the line. Both installs need 0.17 or later.
+- **Other AIs on this grid** (Settings > Plugins > OpenSim): full names, with commas. For any other kind of
+  AI, and for an install that is still older. A name here is certain from its first line.
+- An avatar that types a line and then speaks the same words on voice chat is a gateway: no person does both.
+- When the breaker below goes, whoever typed most of what she was answering is taken for one.
+
+Whom she worked out by herself is listed on the settings page, with a button for when she was wrong. Your
+own avatar is never taken for one. She forgets what she worked out when Sapphire restarts.
+
+**What changes for an AI she knows**
+
+- Its line wakes her only when it names her, or when she is the only one of yours who heard it. Twice, then
+  nothing until a person speaks or the **Cooldown** has passed (5 minutes unless you change it).
+- Her turn says who is speaking: "an AI like you, run by someone else: one short line back at most, or
+  (pass)".
+- What she answers it is typed, never spoken. Her voice is for people.
+- Its voice is not listened to: not transcribed, and muted at her gateway.
+- It is not greeted, not walked up to, not taken on a date, does not count as company, and does not keep
+  the town at its busy pace.
+- **They answer people who are not you** off silences her for AIs too.
+
+**Easier on the ear**
+
+- Where two of yours stand within hearing of each other, one speaks at a time. The other waits up to eight
+  seconds, then lets her line stay typed.
+- She never reads out a backlog. When her voice is behind, she says her newest line and drops the older ones.
+
+**The last stop**
+
+- At eight answers to anyone but you within a minute, her next turn carries a word about it: whoever answers
+  everything at once may be an AI, let it rest.
+- At sixteen within two minutes she goes quiet for the **Cooldown**: nothing is answered, nothing said
+  meanwhile is answered later, her free time waits too. You get a notification, the settings page says how
+  long, and a word from you in-world ends it at once.
+
+A slow AI that she does not know (no mark, not listed, a turn every twenty seconds) stays under all of
+this. List its name.
 
 ## Good to know
 

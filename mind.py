@@ -83,6 +83,25 @@ _ears = {}                      # avatar id -> Ear
 _lock = threading.Lock()
 _lines = {}                     # (speaker id, text) -> {"ev", "hearers": {avatar id: Ear}} while its copies are gathered
 _hops = 0                       # avatar-to-avatar wakes since a person last spoke
+_hops_at = 0.0                  # when the last of them was (another's AI: after the cooldown a line or two may pass again)
+# Other people's AIs. Two installs each put a Sapphire on one grid: each took the other for a person, every line was
+# "a visitor spoke", and a visitor is always answered. Each also typed her line and then spoke it, so the other had
+# every sentence twice. Thirty answers in a few seconds, on cloud models, with the voices queued behind them.
+# So an AI run by someone else is told from a person, four ways: what this plugin's avatars type ends in a mark
+# nobody sees (SIGN); the owner lists a name (`machines`); it types a line and then speaks the same words, as a
+# gateway does (voice.py); or it is whom she answered when the breaker went (BREAK). Once known it is held to what
+# our own avatars are held to among themselves: its line wakes her only when it is for her, twice, and then not
+# until a person speaks or the cooldown has passed. What she says back is typed, never voiced, and its voice is
+# never listened to. She does not greet it, court it, or count it as company.
+SIGN = "\u200b\u200b"            # ends every line our avatars type: two zero-width spaces. A viewer shows nothing, and no
+                                # person types them. (A space or a no-break space at the end is cut off on the way.)
+DISCLOSED = "you are chatting with an ai-controlled avatar."     # what a gateway of ours tells whom its avatar first writes to
+_machines = {}                  # (grid key, avatar id) -> the name they wear: worked out by her, kept while Sapphire runs
+_typed = {}                     # speaker id -> [(when, the words)] of what they typed in the last half minute
+BREAK = (16, 120)               # this many answers to others in this many seconds, and she goes quiet for the cooldown
+STALE = 45                      # seconds a line may wait for her voice before it stays typed only
+NUDGE = (8, 60)                 # this many answers to others in this many seconds, and she is told what that may mean
+FLOOR = 8                       # seconds she waits for another of ours near her to finish speaking
 
 
 def _system():
@@ -116,6 +135,63 @@ def owner_name():
 def all_tools(scope):
     """The owner's second switch, per avatar: every turn in her own chat may use every tool her rule names."""
     return bool((fleet.accounts().get(scope) or {}).get("all_tools"))
+
+
+def cooldown():
+    """The owner's cooldown, in seconds: how long she leaves other AIs unanswered after two answers, and how long she
+    goes quiet when she has answered too many times in too short a while."""
+    try:
+        return min(240.0, max(1.0, float(_settings().get("cooldown_minutes", 5) or 5))) * 60
+    except (TypeError, ValueError):
+        return 300.0
+
+
+def machine(grid, fid, name):
+    """An AI run by someone else: not one of ours, and not a person. Never the owner, whatever is written where."""
+    fid = str(fid or "")
+    if fid and fid == owner_id(grid):
+        return False
+    if fid and (_grid_key(grid), fid) in _machines:
+        return True
+    low = " ".join(str(name or "").split()).casefold()
+    return bool(low) and low in {" ".join(n.split()).casefold() for n in re.split(r"[,;\n]+", str(_settings().get("machines") or ""))}
+
+
+def flag_machine(grid, fid, name, why):
+    key = (_grid_key(grid), str(fid or ""))
+    if not key[1] or key in _machines or key[1] == owner_id(grid) or _sister(None, key[1], name, grid) is not None \
+            or key[1] in {b.agent_id for b in list(fleet._bodies.values())}:      # (one of ours whose ear is not up yet)
+        return False
+    _machines[key] = " ".join(str(name or "").split())[:60]
+    while len(_machines) > 200:
+        _machines.pop(next(iter(_machines)))
+    logger.warning(f"[OPENSIM] {_n(name)} is taken for an AI run by someone else ({why}): from now on answered a line or two "
+                   "when it speaks to her, in typed chat, and no more")
+    fleet.poke()                                         # her gateways are told not to listen to its voice
+    return True
+
+
+def machines():
+    """For the page: the names she worked out by herself."""
+    return sorted(set(_machines.values()))
+
+
+def machine_ids(grid):
+    return sorted(i for (g, i) in list(_machines) if g == _grid_key(grid))
+
+
+def forget_machines():
+    _machines.clear()
+    fleet.poke()
+
+
+def signed(text):
+    """A line of hers as it goes into the world: with the mark that says a program wrote it. Not a lone gesture
+    word ("/wave"): her gateway knows those by the whole of them."""
+    text = str(text or "")
+    if not text.strip() or (text.lstrip().startswith("/") and len(text.split()) == 1):
+        return text
+    return text + SIGN
 
 
 def fenced():
@@ -402,6 +478,11 @@ class Ear:
         self.rest_until = 0.0
         self.voice = queue.Queue(maxsize=4)            # what she said aloud, waiting to be heard as her voice
         self.spoke = collections.deque(maxlen=8)       # [began, ended, her words] of what she said by voice (voice.py: her echo)
+        self.speaking = False                          # her voice is sounding now (ours near her wait their turn)
+        self.answers = collections.deque(maxlen=BREAK[0])      # when her last turns for anyone but the owner began
+        self.callers = collections.deque(maxlen=BREAK[0])      # (when, id, name) of who typed the lines those turns were for
+        self.hush_until = 0.0                          # quiet until then: too many answers in too short a while
+        self.nudged = -1e9                             # when she was last told she is answering very fast
         self.busy = False                              # a turn of hers is running (town.py: no free time meanwhile)
         self.failed = (0, "")                          # turns of hers that failed in a row, and why (the page says so)
         self.last_person = 0.0                         # when a person last spoke near her
@@ -699,9 +780,14 @@ def _sister(me, fid, name, grid=None):
 
 def heard(e, ev):
     """One event from her gateway."""
-    global _hops
+    global _hops, _hops_at
     t = ev.get("type")
     now = time.monotonic()
+    if t in ("chat", "im") and SIGN[0] in str(ev.get("text") or ""):
+        raw = str(ev.get("text") or "")
+        ev = {**ev, "text": raw.replace(SIGN[0], "")}
+        if raw.rstrip().endswith(SIGN) and str(ev.get("from_id") or "") != e.id:
+            flag_machine(e.grid, ev.get("from_id"), ev.get("from"), "its lines end in the mark this plugin's avatars put there")
     if t == "online":
         e.quiet_until = now + 6
         e.region = str(ev.get("region") or e.region)
@@ -779,14 +865,26 @@ def heard(e, ev):
         if not fid:                                      # nobody to answer: it is only written down
             e.hear(f"({who} sent you a private message that cannot be answered: {text})", "other")
             return
-        if _sister(e, fid, ev.get("from")) is None:
+        if " ".join(str(ev.get("text") or "").split()).casefold() == DISCLOSED and not mine:
+            flag_machine(e.grid, fid, ev.get("from"), "its gateway says so")
+            return                                       # (said by the program, not by them: nothing to answer)
+        ours = _sister(e, fid, ev.get("from")) is not None
+        foreign = not ours and machine(e.grid, fid, ev.get("from"))
+        if not ours and not foreign:
             _town().person_spoke(e)
+            if not mine:
+                e.callers.append((now, fid, str(ev.get("from") or "")))      # (whom the breaker names, when it goes)
         with _lock:
-            if _sister(e, fid, ev.get("from")) is None:
+            if not ours and not foreign:
                 _hops, wake = 0, mine or bool(_settings().get("answer_others", True))
             else:
-                wake = _hops < BOT_HOPS                  # two of ours answering each other's messages for ever
-                _hops += wake
+                if foreign and _hops >= BOT_HOPS and now - _hops_at > cooldown():
+                    _hops = 0                            # the pause is over
+                wake = _hops < BOT_HOPS and (ours or bool(_settings().get("answer_others", True)))
+                if wake:                                 # two AIs answering each other's messages for ever
+                    _hops, _hops_at = _hops + 1, now
+        if foreign:
+            who, whose = who + " (an AI like you, run by someone else: one short answer at most, or (pass))", "bot"
         e.hear_im(fid, f"{who} sends you a private message: {text}", whose, wake, _plain_name(ev.get("from")))
         return
     if t == "dialog":
@@ -954,7 +1052,7 @@ def _distance(e, ev):
 
 
 def _decide(key):
-    global _hops
+    global _hops, _hops_at
     with _lock:
         entry = _lines.pop(key, None)
     if not entry:
@@ -963,6 +1061,14 @@ def _decide(key):
     ours = in_world()
     first = next(iter(hearers.values()), None)
     speaker = _sister(None, key[0], ev.get("from"), getattr(first, "grid", None))      # one of our own avatars spoke (she may hear herself)
+    grid, now = getattr(first, "grid", None), time.monotonic()
+    foreign = speaker is None and machine(grid, key[0], ev.get("from"))                # an AI run by someone else
+    bot = speaker is not None or foreign
+    if not bot and key[0] and not ev.get("voice"):       # (voice.py asks whether they then speak the same words)
+        _typed[key[0]] = ([r for r in _typed.get(key[0], []) if now - r[0] < 30]
+                          + [(now, set(_hearing().flat(ev.get("text")).split()))])[-6:]
+        while len(_typed) > 60:
+            _typed.pop(next(iter(_typed)))
     kind = {"Whisper": " whispers", "Shout": " shouts"}.get(str(ev.get("chat_type") or ""), "")
     if ev.get("voice"):
         kind += " (by voice)"                            # heard and transcribed: a word may be misheard
@@ -972,12 +1078,15 @@ def _decide(key):
         # Not the owner = someone else, one of our own avatars included: what she says may be what a stranger
         # talked her into saying.
         mine = speaker is None and _is_owner(e, ev)
+        if foreign:                                      # (its own mark: what she answers to it is typed, never voiced)
+            e.hear(f"{who} (an AI like you, run by someone else: one short line back at most, or (pass)){kind}: {text}", "bot")
+            continue
         # (a clip of live voice that may hold another voice than the owner's is theirs by name, and no more: voice.py)
         e.hear(f"{who}{' (your user)' if mine else ''}{kind}: {text}", "owner" if mine and ev.get("sure", True) else "other")
-    if speaker is None:
+    if not bot:
         for e in listeners:
             _town().person_spoke(e)                      # she is with a person now: free time and meetings step back
-    else:
+    elif speaker is not None:
         turn = _town().said(speaker, listeners, str(ev.get("text") or ""))   # inside a meeting the next speaker is its own matter
         if turn is not None:
             try:
@@ -991,15 +1100,18 @@ def _decide(key):
     named = _names(str(ev.get("text") or ""), [x for x in ours if x is not speaker and first is not None and (
         x in listeners                                   # (whoever heard it is there, whatever region she last wrote down)
         or (_grid_key(x.grid) == _grid_key(first.grid) and (not x.region or not first.region or x.region == first.region)))])
+    lone = foreign and len(listeners) == 1               # another's AI and one of ours, nobody else of ours to hear: it is for her
     with _lock:
-        if speaker is not None:
-            if not named or _hops >= BOT_HOPS:
+        if bot:
+            if foreign and _hops >= BOT_HOPS and now - _hops_at > cooldown():
+                _hops = 0                                # the pause is over: a line or two may pass between them again
+            if not (named or lone) or _hops >= BOT_HOPS:
                 return
-            _hops += 1
+            _hops, _hops_at = _hops + 1, now
         else:
             _hops = 0
     # a line that names one of ours is hers alone, also when she is out of earshot: then nobody answers it
-    theirs = [] if speaker is not None or named else _town().company(ev.get("from"))
+    theirs = [] if bot or named else _town().company(ev.get("from"))
     with_them = [x for x in theirs if x in listeners]
     if theirs and not with_them:
         _town().unclaim(ev.get("from"))                  # whoever had their talk did not hear this: it is anyone's again
@@ -1009,8 +1121,10 @@ def _decide(key):
     if speaker is None and not _settings().get("answer_others", True):
         targets = [x for x in targets if _is_owner(x, ev)]       # the owner's switch: she answers her user and nobody else
     targets.sort(key=lambda x: _distance(x, ev))
-    if speaker is None:
+    if not bot:
         for x in targets:
+            if not ev.get("voice") and not _is_owner(x, ev):
+                x.callers.append((now, key[0], str(ev.get("from") or "")))       # (whom the breaker names, when it goes)
             try:
                 _town().talked(x, ev.get("from"), key[0], len(targets) == 1, str(ev.get("text") or ""))
             except Exception:
@@ -1098,6 +1212,28 @@ def _work(e):
                 d.set()
 
 
+def _hushed(e, at):
+    """The breaker went. Whoever typed most of what she was answering is no person: nobody writes that fast."""
+    mins = max(1, round(cooldown() / 60))
+    logger.warning(f"[OPENSIM] {e.scope}: {BREAK[0]} answers to others in under {BREAK[1]} s: she is quiet for {mins} min "
+                   "(the owner's word in-world ends it)")
+    rows = [r for r in e.callers if at - r[0] < BREAK[1]]
+    e.callers.clear()
+    tally = collections.Counter(r[1] for r in rows)
+    fid, n = tally.most_common(1)[0] if tally else ("", 0)
+    if n >= 10:
+        flag_machine(e.grid, fid, next(r[2] for r in rows if r[1] == fid), f"{n} typed lines in two minutes, each one answered")
+    try:
+        importlib.import_module("plugins.opensim.life").log(f"{e.who} went quiet for {mins} minutes: too many answers in too short a while")
+        from core.notify import notify
+        notify(f"OpenSim: {e.who} went quiet for {mins} minutes", level="warning", source=NAME, key=f"opensim-hush-{e.scope}",
+               body=f"She had answered {BREAK[0]} times in under two minutes, which is what two AIs answering each other looks "
+                    "like. A word from you in-world ends the pause. Settings > Plugins > OpenSim has the cooldown, and a "
+                    "list for the names of other AIs on the grid.")
+    except Exception:
+        logger.debug("[OPENSIM] her pause was not written down")
+
+
 def _wait_round(e):
     """Until the avatar before her in a round has answered, then a moment for those words to arrive."""
     end = time.monotonic() + ROUND_WAIT
@@ -1129,7 +1265,26 @@ def _turn(e, job):
     from core import think
     from core.chat import inbox
     whose = {w for _, w in job.lines}
-    by_owner = "owner" in whose and "other" not in whose
+    by_owner = "owner" in whose and not whose & {"other", "bot"}
+    # The last word against a cascade, whoever it is with and however it began: too many answers in too short a
+    # while, and she is quiet for the owner's cooldown. Nothing said to her meanwhile is answered afterwards, and
+    # nothing wakes her but the owner's own word.
+    at = time.monotonic()
+    if "owner" in whose:
+        e.hush_until = 0.0
+    elif at < e.hush_until:
+        return
+    elif whose & {"other", "bot"}:
+        e.answers.append(at)
+        if len(e.answers) == BREAK[0] and at - e.answers[0] < BREAK[1]:
+            e.answers.clear()
+            e.hush_until = at + cooldown()
+            _hushed(e, at)
+            return
+        if len(e.answers) >= NUDGE[0] and at - e.answers[-NUDGE[0]] < NUDGE[1] and at - e.nudged > NUDGE[1]:
+            e.nudged = at                                # half way to the breaker: a word to her first
+            job.lines.append((f"(You have answered {NUDGE[0]} times within a minute. Someone who answers everything at once, "
+                              f"every time, may be an AI that will never stop by itself: then let it rest, with {PASS}.)", "own"))
     if not by_owner and not _rest(e):
         e.back(job)
         return
@@ -1148,7 +1303,9 @@ def _turn(e, job):
     # In her own chat the rule's toolset is hers, but only turns the owner started run with all of it unless the
     # owner said so for this avatar ("Allow all tools", off by default): a rule given web or mail tools would hand
     # them to anyone who can talk to her in-world, and to her own free time, which reads what strangers said.
+    # Her voice is for people. What she answers to another's AI is typed, by a tool of hers too (aloud reads this).
     mark = {"scope": e.scope, "free": by_owner or (e.own and all_tools(e.scope)),
+            "typed": next((w for _, w in reversed(job.lines) if w != "own"), "") == "bot",
             "cued": any(line.startswith(("(Free time, ", "(You wake up. ")) for line, _ in job.lines)}
     token = turn_mark.set(mark)
     try:
@@ -1195,7 +1352,7 @@ def _turn(e, job):
         if not im:
             _say(e, "typing", {"on": False})
         return
-    ok, why = speak(e, words, job.to)
+    ok, why = speak(e, words, job.to, voiced=not mark["typed"])
     if not ok:
         logger.warning(f"[OPENSIM] {e.scope}: her answer did not reach the world ({str(why)[:120]})")
         if not im:
@@ -1414,14 +1571,15 @@ def said_only(words):
     return text
 
 
-def speak(e, words, to=""):
-    """Her words into the world: aloud, or as a private message to the avatar id `to`. Returns (ok, why not)."""
+def speak(e, words, to="", voiced=True):
+    """Her words into the world: aloud, or as a private message to the avatar id `to`. Returns (ok, why not).
+    `voiced` False: typed only."""
     words = said_only(words)
     for piece in _pieces(words):
-        code, got = _say(e, "im", {"id": to, "text": piece}) if to else _say(e, "say", {"text": plain(piece)})
+        code, got = _say(e, "im", {"id": to, "text": signed(piece)}) if to else _say(e, "say", {"text": signed(plain(piece))})
         if code != 200:                                  # /say ends the typing sign
             return False, got.get("error") or code
-    if not to:
+    if not to and voiced:
         aloud(e, words)
     return True, ""
 
@@ -1452,8 +1610,11 @@ def aloud(e, words):
     text = for_voice(words)
     if len(text) < 3 or not voice_ready()[0]:
         return
+    mark = turn_mark.get()
+    if isinstance(mark, dict) and mark.get("typed"):
+        return                                           # her answer to another's AI: nobody's to listen to
     try:
-        e.voice.put_nowait(text)
+        e.voice.put_nowait((text, time.monotonic()))
     except queue.Full:
         logger.info(f"[OPENSIM] {e.scope}: her voice is behind, a line was only typed")
 
@@ -1472,7 +1633,8 @@ def _audience(e):
     town, now = _town(), time.monotonic()
     for a in st.get("avatars") or []:
         try:
-            if not (isinstance(a, dict) and float(a.get("distance")) <= 40 and _sister(e, str(a.get("id") or ""), a.get("name")) is None):
+            if not (isinstance(a, dict) and float(a.get("distance")) <= 40 and _sister(e, str(a.get("id") or ""), a.get("name")) is None
+                    and not machine(e.grid, str(a.get("id") or ""), a.get("name"))):
                 continue
             # Someone who is out with one of ours, or in talk with her, hears HER: the rest of the town goes on in
             # text around them (Krem, walking to the balloon with Ada: "other bots were there and they all started
@@ -1485,14 +1647,41 @@ def _audience(e):
     return False
 
 
+def _floor(e):
+    """Easy on the ear: where another of ours is speaking within hearing of her, she waits her turn. False when
+    that took too long: then her line stays typed. Six of them speaking at once is nobody's evening."""
+    end = time.monotonic() + FLOOR
+    while not e.stop.is_set():
+        with _lock:
+            if not any(x is not e and x.speaking and _grid_key(x.grid) == _grid_key(e.grid) and x.region == e.region
+                       and _apart(x, e) <= 60 for x in _ears.values()):
+                e.speaking = True
+                return True
+        if time.monotonic() >= end:
+            return False
+        e.stop.wait(0.2)
+    return False
+
+
+def _apart(a, b):
+    try:
+        return ((a.position[0] - b.position[0]) ** 2 + (a.position[1] - b.position[1]) ** 2) ** 0.5
+    except Exception:
+        return 0.0                                       # not known where: taken as near
+
+
 def _voice(e):
     said = set()                                         # reasons already logged: one line each, not one a sentence
     while not e.stop.is_set():
         try:
-            text = e.voice.get(timeout=1)
+            text, at = e.voice.get(timeout=1)
         except queue.Empty:
             continue
         try:
+            while not e.voice.empty():                   # behind: she says her newest line, and never reads out a backlog
+                text, at = e.voice.get_nowait()
+            if time.monotonic() - at > STALE:
+                continue                                 # old news, and typed already
             if not _audience(e):
                 continue                                 # only her own kind near: they hear text, never a voice
             with acting.unless_someone(acting.account_owner(NAME, e.scope), NAME):
@@ -1503,6 +1692,9 @@ def _voice(e):
                 why = str(kind)                          # the voice is off, the chat is private, nothing to say
             else:
                 sound = {"audio": base64.b64encode(audio).decode("ascii")}
+                if not _floor(e):
+                    logger.info(f"[OPENSIM] {e.scope}: another of hers was still speaking near her, so this line was only typed")
+                    continue
                 mark = [time.monotonic(), None, _hearing().words_of(text), _hearing().flat(text)]
                 e.spoke.append(mark)                     # her own words may come back through someone's microphone
                 try:
@@ -1514,7 +1706,7 @@ def _voice(e):
                         live = False
                         code, got = e.body.call("speak_audio", sound, timeout=300)
                 finally:
-                    mark[1] = time.monotonic()
+                    mark[1], e.speaking = time.monotonic(), False
                 if code != 200:
                     why = str(got.get("error") or code)
                 else:

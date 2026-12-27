@@ -209,7 +209,7 @@ def _say(e, a):
         raise Problem("There is nothing to say: text is empty.")
     volume = a.get("volume") if a.get("volume") in ("whisper", "shout") else "normal"
     for piece in _mind()._pieces(_mind().clean(text)):
-        _do(e, "say", {"text": _mind().plain(piece), "volume": volume})
+        _do(e, "say", {"text": _mind().signed(_mind().plain(piece)), "volume": volume})
     _note("said", True)
     if volume != "whisper":
         _mind().aloud(e, text)                                # her voice too, where the owner has it on
@@ -221,7 +221,7 @@ def _im(e, a):
     if not text or not str(a.get("to") or "").strip():
         raise Problem("A private message needs `to` and `text`.")
     for piece in _mind()._pieces(_mind().clean(text)):
-        _do(e, "im", {"name": str(a["to"]).strip(), "text": piece})
+        _do(e, "im", {"name": str(a["to"]).strip(), "text": _mind().signed(piece)})
     _note("told", " ".join(str(a["to"]).split()).casefold())
     return f"Sent to {_mind()._n(a['to'])}."
 

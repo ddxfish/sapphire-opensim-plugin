@@ -19,7 +19,7 @@ def _mind():
 def list_accounts(**_):
     """The avatars, the gateway program, and which avatar is known as the owner's on each grid."""
     return {"accounts": fleet.public(), "gateway": {**gateway.status(), "fetching": fleet.fetching()},
-            "owner": _mind().owners(), "voice": _mind().voice_ready()[1],
+            "owner": _mind().owners(), "voice": _mind().voice_ready()[1], "machines": _mind().machines(),
             "blind": {scope: why for scope in fleet.accounts() if (why := _mind().blind(scope))}}
 
 
@@ -53,6 +53,12 @@ def forget_kept(scope="", rid="", **_):
 def see_again(**_):
     """Pictures are tried again for every avatar (after the owner gave her a model that takes them)."""
     _mind().see_again()
+    return {"ok": True}
+
+
+def forget_machines(**_):
+    """Whoever she took for another's AI by herself is a stranger again (the names the owner listed stay)."""
+    _mind().forget_machines()
     return {"ok": True}
 
 

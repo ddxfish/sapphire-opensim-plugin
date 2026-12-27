@@ -86,6 +86,8 @@ def heard(e, ev):
     fid = str(ev.get("from_id") or "")
     if mind._sister(e, fid, ev.get("from")) is not None:
         return                                           # one of ours, before her mute list was in place
+    if mind.machine(e.grid, fid, ev.get("from")):
+        return                                           # an AI run by someone else: she has its words as text
     if not mind._settings().get("answer_others", True) and not (fid and fid == e.owner_id):
         return                                           # she answers her user alone: nobody else's voice is even transcribed
     try:
@@ -162,7 +164,8 @@ def _take(fid, box, span):
         return
     ours = [x for x in mind.in_world() if x.id]
     where = {str(a.get("id")): a for a in st.get("avatars") or [] if isinstance(a, dict) and isinstance(a.get("position"), list)}
-    people = [a for i, a in where.items() if mind._sister(None, i, a.get("name"), first.grid) is None]
+    people = [a for i, a in where.items() if mind._sister(None, i, a.get("name"), first.grid) is None
+              and not mind.machine(first.grid, i, a.get("name"))]
     if fid:
         them = where.get(fid)
     else:
@@ -195,6 +198,12 @@ def _take(fid, box, span):
         return
     # Her sentence again, nearly word for word. An answer that takes up a word or two of hers ("the lighthouse
     # sounds good to me") is an answer: mind.fresh's measure, the longer words, most of them hers.
+    # A gateway types its line and then speaks the same words; no person does both. Whoever does is an AI run by
+    # someone else, and this second copy of their sentence is not a second sentence.
+    same, now = set(flat(text).split()), time.monotonic()
+    if len(same) >= 3 and any(now - at < 30 and len(same & had) >= 0.7 * len(same) for at, had in mind._typed.get(str(them.get("id") or ""), [])):
+        if mind.flag_machine(first.grid, them.get("id"), them.get("name"), "it types a line and then speaks the same words, as a gateway does"):
+            return
     mine, short = words_of(text), flat(text)
     # (and a short one, "Hello there!", by being in her sentence word for word, when it began while she was still
     # speaking: "Tea or coffee?", and their "Coffee." a moment after she stopped is an answer)

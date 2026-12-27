@@ -260,6 +260,15 @@ def test_one_login_a_look(keeper):
     assert [len(_body(s).logins) for s in ("one", "two")] == [1, 1]          # both in: nothing more
 
 
+def test_her_gateways_do_not_listen_to_another_installs_ai_either(keeper, monkeypatch):
+    FakeBody.answers = {"one": [(200, {"ok": True, "id": "one-id"})], "two": [(200, {"ok": True, "id": "two-id"})]}
+    monkeypatch.setattr(mind, "_settings", lambda: {"live_voice": True})
+    monkeypatch.setattr(mind, "_machines", {(mind._grid_key("http://127.0.0.1:8002/"), "bot-id"): "Robin Bot",
+                                            (mind._grid_key("http://elsewhere.example:8002/"), "far-id"): "Far Bot"})
+    fleet.look(), fleet.look(), fleet.look()
+    assert _body("one").told[-1] == ("voice_mute", {"ids": ["bot-id", "two-id"]})      # on her own grid only
+
+
 def test_on_live_voice_her_avatars_do_not_listen_to_each_other(keeper, monkeypatch):
     """Each gateway is given the others' avatar ids once, and again when who is in-world changes."""
     FakeBody.answers = {"one": [(200, {"ok": True, "id": "one-id"})], "two": [(200, {"ok": True, "id": "two-id"})]}

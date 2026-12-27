@@ -454,7 +454,8 @@ def others(e, view=None, reach=EARSHOT):
             near = isinstance(a, dict) and float(a.get("distance")) <= reach
         except (TypeError, ValueError):
             near = False
-        if near and str(a.get("name") or "").strip() and _mind()._sister(e, str(a.get("id") or ""), a.get("name")) is None:
+        if near and str(a.get("name") or "").strip() and _mind()._sister(e, str(a.get("id") or ""), a.get("name")) is None \
+                and not _mind().machine(e.grid, str(a.get("id") or ""), a.get("name")):
             out.append({"name": " ".join(str(a["name"]).split()), "id": str(a.get("id") or ""),
                         "distance": float(a["distance"]), "position": a.get("position")})
     return sorted(out, key=lambda a: a["distance"])
@@ -596,6 +597,8 @@ def plays(e, fid):
 def _visitor(e, a):
     """A person near her who is not one of ours, in a few words."""
     fid, key = str(a.get("id") or ""), person(a.get("name"))
+    if _mind().machine(e.grid, fid, a.get("name")):
+        return "an AI like you, run by someone else: not a person"
     if not plays(e, fid):
         return "your user"
     o = outing_of(key)
@@ -1912,6 +1915,7 @@ def look():
     # A person in-world (any avatar that is not one of ours) switches the town to its active rate: someone is
     # there to watch, so the residents do more. Whoever was waiting out a long passive tick moves up.
     person = any(isinstance(a, dict) and mind._sister(e, str(a.get("id") or ""), a.get("name")) is None
+               and not mind.machine(e.grid, str(a.get("id") or ""), a.get("name"))
                for e in mind.in_world() for a in (views.get(e.scope) or {}).get("avatars") or [])
     if person and not _watched:
         for e in mind.in_world():

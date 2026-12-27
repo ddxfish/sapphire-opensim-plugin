@@ -2,7 +2,7 @@
     "name": "opensim",
     "display_name": "OpenSim",
     "short_display_name": "OpenSim",
-    "version": "0.16.0",
+    "version": "0.17.0",
     "min_core_version": "2.18.1",
     "icon": "🏝️",
     "author": "Krem & Claude",
@@ -83,6 +83,12 @@
                 "browser": true
             },
             {
+                "method": "DELETE",
+                "path": "machines",
+                "handler": "routes/api.py:forget_machines",
+                "browser": true
+            },
+            {
                 "method": "POST",
                 "path": "owner",
                 "handler": "routes/api.py:confirm_owner",
@@ -129,6 +135,23 @@
                 "label": "They answer people who are not you",
                 "default": true,
                 "help": "Off: only your own avatar (the name at the top) gets an answer, a hello, or an ear on voice chat. What other people type near her she still reads, as what goes on around her, but it starts no turn; what they say on voice is not transcribed at all. Good on a grid you share with strangers. With no name set at the top she then answers nobody."
+            },
+            {
+                "key": "machines",
+                "type": "string",
+                "label": "Other AIs on this grid",
+                "default": "",
+                "placeholder": "Robin Bot, Juno Machine",
+                "help": "Avatars that are AIs run by someone else, by full name, with commas. Two AIs that take each other for people answer each other without end. One she knows for an AI gets a line or two back when it speaks to her, then nothing until a person speaks or the cooldown below has passed; what she answers it is typed, never spoken, and its voice is not listened to. Avatars of this plugin (0.17 and later) know each other by themselves, so this is for other kinds of AI, and for an older install. The page above says whom she has worked out."
+            },
+            {
+                "key": "cooldown_minutes",
+                "type": "number",
+                "label": "Cooldown, in minutes",
+                "default": 5,
+                "min": 1,
+                "max": 240,
+                "help": "The stop for a town talking over itself. After two answers to other AIs she leaves them unanswered for this long (a person's word ends that at once). And when she has answered anyone but you sixteen times within two minutes, she goes quiet for this long, tells you in the notifications, and answers nothing that was said meanwhile. A word from you in-world ends that pause too."
             },
             {
                 "key": "voice",

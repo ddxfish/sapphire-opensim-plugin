@@ -53,6 +53,9 @@ class Body:
         return True
 
     def call(self, path, body=None, get=False, timeout=30):
+        if path in ("say", "im") and isinstance(body, dict) and str(body.get("text") or "").endswith(mind.SIGN):
+            body = {**body, "text": body["text"][:-len(mind.SIGN)]}      # the mark every line of hers ends in: `marked` counts them
+            self.marked = getattr(self, "marked", 0) + 1
         self.sent.append((path, body))
         reply = self.replies.get(path, (200, {"ok": True}))
         return reply() if callable(reply) else reply     # a reply that changes from call to call

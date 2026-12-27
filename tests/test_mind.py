@@ -59,6 +59,9 @@ class Body:
         return True
 
     def call(self, path, body=None, get=False, timeout=30):
+        if path in ("say", "im") and isinstance(body, dict) and str(body.get("text") or "").endswith(mind.SIGN):
+            body = {**body, "text": body["text"][:-len(mind.SIGN)]}      # the mark every line of hers ends in: `marked` counts them
+            self.marked = getattr(self, "marked", 0) + 1
         self.sent.append((path, body))
         return self.replies.get(path, (200, {"ok": True}))
 
@@ -69,6 +72,9 @@ def world(monkeypatch):
     monkeypatch.setattr(mind, "_ears", {})
     monkeypatch.setattr(mind, "_lines", {})
     monkeypatch.setattr(mind, "_hops", 0)
+    monkeypatch.setattr(mind, "_hops_at", 0.0)
+    monkeypatch.setattr(mind, "_machines", {})
+    monkeypatch.setattr(mind, "_typed", {})
     monkeypatch.setattr(mind, "owner_name", lambda: "Kim Owner")
     monkeypatch.setattr(mind, "owner_id", lambda grid: OWNER)
     monkeypatch.setattr(mind.acting, "house_timer", lambda *a, **k: types.SimpleNamespace(start=lambda: None))
@@ -83,7 +89,7 @@ def _chat(text, frm="Kim Owner", fid=OWNER, hearers=("one", "two", "juno"), pos=
     ev = {"type": "chat", "from": frm, "from_id": fid, "text": text, "chat_type": "Normal", "position": list(pos)}
     for s in hearers:
         mind.heard(mind._ears[s], dict(ev))
-    mind._decide((fid, text))
+    mind._decide((fid, text.replace(mind.SIGN[0], "")))
 
 
 def _cue(scope):
@@ -914,7 +920,7 @@ def test_a_turn_is_free_only_when_its_cue_is_the_owners_alone(asked, picked, eve
     for who, fid in events:
         _chat("Juno, sit down", frm=who, fid=fid, hearers=("juno",))
     _run("juno")
-    assert asked.marks == [{"scope": "juno", "free": free, "cued": False}]
+    assert asked.marks == [{"scope": "juno", "free": free, "typed": False, "cued": False}]
     assert asked.contexts[0].run(mind.fenced) is (not free)
 
 
@@ -1012,7 +1018,7 @@ def test_a_failed_say_is_not_silent(asked, caplog):
 def test_a_round_is_answered_one_after_another(asked, monkeypatch):
     """One worker per avatar; the farther one starts only when the nearer one has answered."""
     order = []
-    monkeypatch.setattr(mind, "speak", lambda e, words, to="": order.append(e.scope) or (True, ""))
+    monkeypatch.setattr(mind, "speak", lambda e, words, to="", voiced=True: order.append(e.scope) or (True, ""))
     ears = [mind._ears[s] for s in ("one", "two")]
     threads = [threading.Thread(target=mind._work, args=(e,), daemon=True) for e in ears]
     _chat("hello you two", hearers=("one", "two"))
@@ -1482,3 +1488,176 @@ def test_the_scene_line_is_about_the_avatar_whose_turn_it_is(world):
     quiet = types.SimpleNamespace(chat_name="another-chat", ghost_text=None)
     scene.ghost_inject(quiet)
     assert quiet.ghost_text is None
+
+
+# --- other people's AIs: no cascade ----------------------------------------------------------------
+# 2026-12-26: two installs each put a Sapphire on one grid. Each took the other for a person and answered every
+# line, typed and spoken, on cloud models: thirty answers in a few seconds.
+
+BOT = dict(frm="Robin Bot", fid="bot-id")
+LABEL = "Robin Bot (an AI like you, run by someone else: one short line back at most, or (pass))"
+
+
+def test_every_line_she_types_ends_in_a_mark_no_viewer_shows(asked):
+    _chat("hello Juno")
+    _run("juno")
+    assert _sent("juno", "say") == [{"text": "Hello there."}] and mind._ears["juno"].body.marked == 1
+    assert mind.signed("/me waves") == "/me waves" + mind.SIGN and mind.SIGN == "\u200b\u200b"
+    assert mind.signed("/wave") == "/wave" and mind.signed("") == ""       # a gesture word is known by the whole of it
+
+
+def test_an_avatar_of_another_install_is_known_by_the_mark_and_is_no_person(world):
+    _chat("lovely evening, everyone" + mind.SIGN, **BOT)
+    assert mind.machine(GRID, "bot-id", "Robin Bot") and mind.machines() == ["Robin Bot"] and mind.machine_ids(GRID) == ["bot-id"]
+    assert _woken() == []                                  # said to nobody of ours: read, not answered
+    assert world["one"].said[-1] == (LABEL + ': "lovely evening, everyone"', "bot")      # the mark is not in the words
+    assert all(e.last_person == 0.0 for e in world.values())               # not a person: free time does not step back
+    _settle()
+    for n in range(3):
+        _chat(f"Juno, and then? {n}", **BOT)               # known now, mark or no mark
+        assert _woken() == (["juno"] if n < mind.BOT_HOPS else [])
+        _settle()
+    _chat("hello you all", frm="Robin V", fid="p-id")      # a person speaks: a line or two may pass again
+    assert mind._hops == 0 and not mind.machine(GRID, "p-id", "Robin V")
+    _settle()
+    _chat("anyone here?", hearers=("juno",), **BOT)        # nobody else of ours to hear it: it is for her
+    assert _woken() == ["juno"]
+
+
+def test_after_the_cooldown_another_ai_gets_a_line_or_two_again(world, monkeypatch):
+    monkeypatch.setattr(mind, "_settings", lambda: {"machines": "robin  bot; Someone Else", "cooldown_minutes": 2})
+    assert mind.cooldown() == 120 and mind.machine(GRID, "any-id", "Robin Bot")        # listed by the owner: known from the first line
+    mind._hops, mind._hops_at = mind.BOT_HOPS, time.monotonic() - 60
+    _chat("Juno, still there?", **BOT)
+    assert _woken() == []
+    mind._hops_at = time.monotonic() - 121
+    _chat("Juno, still there now?", **BOT)
+    assert _woken() == ["juno"] and mind._hops == 1
+    _settle()
+    monkeypatch.setattr(mind, "_settings", lambda: {"machines": "Robin Bot", "answer_others": False})
+    mind._hops = 0
+    _chat("Juno, hello?", **BOT)
+    assert _woken() == []                                  # she answers her user alone: no AI either
+
+
+def test_the_owner_and_her_own_kind_are_never_taken_for_another_ai(world, monkeypatch):
+    monkeypatch.setattr(mind, "_settings", lambda: {"machines": "Kim Owner, Juno Harbor"})
+    _chat("Juno, come here" + mind.SIGN)                   # (pasted with the mark in it, and listed by mistake)
+    assert not mind.machine(GRID, OWNER, "Kim Owner") and mind._machines == {}
+    assert world["juno"].said[-1] == ('Kim Owner (your user): "Juno, come here"', "owner")
+    _settle()
+    _chat("One, are you coming?" + mind.SIGN, frm="Juno Harbor", fid="juno-id", hearers=("one", "juno"))
+    assert mind._machines == {} and world["one"].said[-1][1] == "other"     # a sister: her own rules, as before
+
+
+def test_what_she_answers_another_ai_is_typed_and_never_voiced(asked, voiced):
+    juno = mind._ears["juno"]
+    _listener("juno")                                      # a person stands right there
+    _chat("Juno, nice hat" + mind.SIGN, **BOT)
+    _run("juno")
+    assert asked.marks[-1]["typed"] is True and _sent("juno", "say") == [{"text": "Hello there."}] and juno.voice.empty()
+    token = mind.turn_mark.set({"typed": True})
+    mind.aloud(juno, "Said by a tool in that turn.")       # opensim_say and town_date speak through here
+    mind.turn_mark.reset(token)
+    assert juno.voice.empty()
+    _chat("Juno, I like it too", frm="Robin V", fid="p-id")
+    _run("juno")
+    assert asked.marks[-1]["typed"] is False and juno.voice.qsize() == 1       # a person spoke last: her voice is for them
+
+
+def test_too_many_answers_in_too_short_a_while_and_she_goes_quiet(asked, monkeypatch):
+    """The last stop, whoever it is with: sixteen turns for others inside two minutes."""
+    told = []
+    import core.notify
+    monkeypatch.setattr(core.notify, "notify", lambda title, **kw: told.append(title))
+    monkeypatch.setattr(mind, "_settings", lambda: {"cooldown_minutes": 3})
+    monkeypatch.setattr(mind, "BUDGET", (100, 60))
+    juno = mind._ears["juno"]
+    for n in range(mind.BREAK[0]):
+        asked.reply = f"Answer {n}."
+        _chat(f"and another thing, number {n}", frm="Robin V", fid="p-id", hearers=("juno",))
+        _run("juno")
+    assert len(_sent("juno", "say")) == mind.BREAK[0] - 1 and len(asked.items) == mind.BREAK[0] - 1
+    nudged = [n for n, (_, item) in enumerate(asked.items) if "(You have answered 8 times within a minute." in item.text]
+    assert nudged == [7]                                   # half way there she is told what it may be, once
+    assert 170 < juno.hush_until - time.monotonic() <= 180 and told == ["OpenSim: Juno Harbor went quiet for 3 minutes"]
+    assert mind.machine(GRID, "p-id", "Robin V")           # nobody types sixteen lines in two minutes and reads the answers
+    _chat("Juno, and another", frm="Robin V", fid="p-id", hearers=("juno",))
+    juno.hear("(Free time, and nobody about.)", wake=True)
+    _run("juno")
+    assert len(asked.items) == mind.BREAK[0] - 1 and _cue("juno") == []    # not answered now, and not afterwards
+    _chat("Juno, are you all right?", hearers=("juno",))
+    _run("juno")
+    assert juno.hush_until == 0.0 and len(asked.items) == mind.BREAK[0]    # the owner's word ends it
+
+
+def test_a_lively_talk_with_a_person_does_not_trip_the_breaker(asked, monkeypatch):
+    monkeypatch.setattr(mind, "BUDGET", (100, 60))
+    juno = mind._ears["juno"]
+    for n in range(mind.BREAK[0] + 4):
+        for i in range(len(juno.answers)):
+            juno.answers[i] -= 9                           # an answer every nine seconds: quick, for a person
+        asked.reply = f"Answer {n}."
+        _chat(f"tell me more, {n}", frm="Robin V", fid="p-id", hearers=("juno",))
+        _run("juno")
+    assert juno.hush_until == 0.0 and len(asked.items) == mind.BREAK[0] + 4 and not mind.machine(GRID, "p-id", "Robin V")
+
+
+def test_one_of_hers_speaks_at_a_time_and_an_old_line_stays_typed(voiced, monkeypatch):
+    monkeypatch.setattr(mind, "FLOOR", 0.1)
+    one, juno = mind._ears["one"], mind._ears["juno"]
+    _listener("juno")
+    one.speaking = True                                    # ten metres away, her voice is sounding
+    mind.aloud(juno, "Hello there.")
+    _play("juno")
+    assert len(voiced.rendered) == 1 and _sent("juno", "speak_audio") == [] and juno.speaking is False
+    one.position = [200, 0, 0]                             # out of hearing: no reason to wait
+    mind.aloud(juno, "Hello again.")
+    _play("juno")
+    assert len(_sent("juno", "speak_audio")) == 1 and juno.speaking is False
+    juno.voice.put_nowait(("Old news by now.", time.monotonic() - mind.STALE - 1))
+    _play("juno")
+    assert len(voiced.rendered) == 2 and len(_sent("juno", "speak_audio")) == 1
+    for words in ("First of three.", "Second of three.", "The newest one."):
+        mind.aloud(juno, words)
+    _play("juno")                                          # behind: no backlog is read out, she says the newest
+    assert [t for t, _ in voiced.rendered[2:]] == ["The newest one."] and len(_sent("juno", "speak_audio")) == 2
+
+
+def test_who_types_a_line_and_then_speaks_it_is_a_gateway(live):
+    """An older install's avatar carries no mark, but it types and then speaks the same sentence: the second
+    copy is not a second sentence, and after it her voice is not even transcribed."""
+    live.people = [("Robin Bot", "bot-id", 5)]
+    live.stand()
+    live.says = "what a lovely evening this is by the water"
+    _chat("What a lovely evening this is, by the water!", pos=(5, 0, 0), **BOT)
+    assert sorted(_woken()) == ["juno", "one", "two"] and not mind.machine(GRID, "bot-id", "Robin Bot")      # a person, for all she knows
+    _settle()
+    _aloud(fid="bot-id", frm="Robin Bot")
+    assert mind.machine(GRID, "bot-id", "Robin Bot") and len(live.clips) == 1
+    assert _woken() == [] and all(_cue(s) == [] for s in ("one", "two", "juno"))
+    _aloud(fid="bot-id", frm="Robin Bot")
+    assert len(live.clips) == 1 and voice._copies == {}    # known: nothing of its voice is taken in
+    live.people = [("Robin Bot", "bot-id", 5), ("Kim Owner", OWNER, 6)]
+    live.stand()
+    live.says = "what a lovely evening this is by the water"
+    _chat("What a lovely evening this is, by the water!", pos=(6, 0, 0))
+    _settle()
+    _aloud()                                               # the owner reads their own line out: still the owner
+    assert not mind.machine(GRID, OWNER, "Kim Owner")
+
+
+def test_private_messages_from_another_ai(world):
+    one = world["one"]
+    mind.heard(one, {"type": "im", "from": "Robin Bot", "from_id": "bot-id", "text": "You are chatting with an AI-controlled avatar."})
+    assert mind.machine(GRID, "bot-id", "Robin Bot") and one.wake_ims == [] and not one.ims      # its gateway's word, not its own
+    for n in range(mind.BOT_HOPS + 2):
+        mind.heard(one, {"type": "im", "from": "Robin Bot", "from_id": "bot-id", "text": f"psst {n}" + mind.SIGN})
+        one.wake_ims.clear()
+    assert mind._hops == mind.BOT_HOPS and one.last_person == 0.0
+    assert one.ims["bot-id"][0] == ('Robin Bot (an AI like you, run by someone else: one short answer at most, or (pass)) '
+                                    'sends you a private message: "psst 0"', "bot")
+    mind.forget_machines()
+    assert mind.machines() == []
+    mind.heard(one, {"type": "im", "from": "Robin V", "from_id": "p-id", "text": "hello"})
+    assert [r[1:] for r in one.callers] == [("p-id", "Robin V")] and one.wake_ims == ["p-id"]       # a person: counted for the breaker

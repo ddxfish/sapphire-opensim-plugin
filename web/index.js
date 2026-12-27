@@ -12,6 +12,7 @@ let program = {};              // what the server says about the gateway program
 let schema = [];               // the plugin's own settings, from its manifest
 let owner = [];                // which avatar is known as the person's own, per grid
 let voice = '';                // why her voice in-world cannot be heard, when it cannot
+let machines = [];             // whom she took for an AI run by someone else, by herself
 let blind = {};                // avatar id -> why her model gets no pictures
 let town = {};                 // the town's time, how each resident is, and what happened lately
 let shown = '';                // what the list was last drawn from
@@ -66,6 +67,13 @@ function blindLine() {
         <button type="button" class="am-action-btn" id="osm-see">Try pictures again</button></div>`;
 }
 
+function machinesLine() {
+    if (!machines.length) return '';
+    return `<div style="margin-top:12px"><div class="am-hint">Taken for AIs run by someone else: ${esc(machines.join(', '))}. She answers them a
+        line or two when they speak to her, in typed chat only, and then leaves them be for the cooldown.</div>
+        <button type="button" class="am-action-btn" id="osm-people">They are people</button></div>`;
+}
+
 function ownerLine() {
     if (!owner.length) return '';
     const rows = owner.map(o => o.sure
@@ -116,6 +124,11 @@ const manager = createAccountManager({
             try { await fetch(`${API}/owner`, { method: 'POST', headers: { ...helpers.csrfHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ grid: b.dataset.grid, id: b.dataset.id }) }); } catch { /* the watch shows what is true */ }
             shown = '';
         }));
+        footer.querySelector('#osm-people')?.addEventListener('click', async (e) => {
+            e.target.disabled = true;
+            try { await fetch(`${API}/machines`, { method: 'DELETE', headers: helpers.csrfHeaders() }); } catch { /* the watch shows what is true */ }
+            shown = '';
+        });
         footer.querySelector('#osm-forget')?.addEventListener('click', async (e) => {
             e.target.disabled = true;
             try { await fetch(`${API}/owner`, { method: 'DELETE', headers: helpers.csrfHeaders() }); } catch { /* the watch shows what is true */ }
@@ -132,8 +145,9 @@ async function loadAll() {
         program = data.gateway || {};
         owner = Array.isArray(data.owner) ? data.owner : [];
         voice = String(data.voice || '');
+        machines = Array.isArray(data.machines) ? data.machines : [];
         blind = (data.blind && typeof data.blind === 'object') ? data.blind : {};
-    } catch { program = {}; owner = []; voice = ''; blind = {}; }
+    } catch { program = {}; owner = []; voice = ''; blind = {}; machines = []; }
     try {
         const res = await fetch(`${API}/town`);
         town = res.ok ? await res.json() : {};
@@ -145,12 +159,12 @@ async function loadAll() {
 // while an avatar's editor is open: a redraw would take the form away under the person's hands.
 function keepTrue(box) {
     clearInterval(watch);
-    shown = JSON.stringify([manager.getItems(), program, owner, voice, blind, town]);
+    shown = JSON.stringify([manager.getItems(), program, owner, voice, blind, town, machines]);
     watch = setInterval(async () => {
         if (!box.isConnected) { clearInterval(watch); watch = null; return; }
         if (manager.getEditingScope() || !box.querySelector('.am-list') || document.hidden) return;
         await loadAll();
-        const now = JSON.stringify([manager.getItems(), program, owner, voice, blind, town]);
+        const now = JSON.stringify([manager.getItems(), program, owner, voice, blind, town, machines]);
         if (now === shown || manager.getEditingScope() || !box.querySelector('.am-list')) return;
         shown = now;
         manager.renderList(box);
